@@ -598,6 +598,7 @@ jobs:
           echo "GA_BUILD_PROFILE=$GABuildProfile" >> $GITHUB_ENV
         continue-on-error: true
         env:
+          # WARNING: This workflow accesses a non-default secret. Ensure it is required and stored securely.
           GITHUB_TOKEN: ${{ secrets.GH_TOKEN || secrets.GITHUB_TOKEN }} 
           
       - name: generate-filename-slug
@@ -740,7 +741,6 @@ jobs:
             echo "  UDF3 ${{ inputs.udf3 }}"
           fi
           # echo "The job_id is: $GITHUB_JOB"   
-          # echo ${{ secrets.GITHUB_TOKEN }} DO NOT ECHO THIS
      
   checkout:
     name: 'Checkout repository'
@@ -813,6 +813,7 @@ jobs:
         if: inputs.language == 'go'
         env:
           GOPRIVATE: ${{ inputs.go-private-modules }}
+        # WARNING: This workflow accesses a non-default secret. Ensure it is required and stored securely.
         run: git config --global url."https://${{ secrets.GH_TOKEN || secrets.GITHUB_TOKEN }}@github.com/".insteadOf "https://github.com/"
       - name: Go linting and security checks  
         if: inputs.language == 'go'
@@ -956,6 +957,11 @@ jobs:
           grype dir:. --only-fixed --only-fixed --output table >> grype-scan.log || true
           echo "✅ Grype scan completed successfully"
   
+      - name: Generate Grype CSV
+        run: |
+          jq -r '["package", "installed_version", "fixed_versions", "vulnerability", "severity", "url"],
+            (.matches[] | [.artifact.name, .artifact.version, (.vulnerability.fix.versions | join(", ")),
+              .vulnerability.id, .vulnerability.severity, .vulnerability.dataSource]) | @csv' grype-scan.json > grype-scan.csv
 
       - name: Check Grype results and fail if vulnerabilities found
         if: always()
@@ -1005,6 +1011,7 @@ jobs:
           path: |
             grype-scan.json
             grype-scan.log
+            grype-scan.csv
 
       # - name: Run Grype scan on repo
       #   uses: anchore/scan-action@v3
@@ -1100,6 +1107,7 @@ jobs:
         if: inputs.language == 'go'
         env:
           GOPRIVATE: ${{ inputs.go-private-modules }}
+        # WARNING: This workflow accesses a non-default secret. Ensure it is required and stored securely.
         run: git config --global url."https://${{ secrets.GH_TOKEN || secrets.GITHUB_TOKEN }}@github.com/".insteadOf "https://github.com/"
       - name: 'Go build'
         if: ${{ inputs.language == 'go' && env.GA_BUILD_PROFILE == 'cli' }}
@@ -1147,10 +1155,12 @@ jobs:
       - name: Configure Bundler for private Ruby gems
         if: ${{ inputs.language == 'ruby' && inputs.build-profile == 'cli' }}
         run: |
+          # WARNING: This workflow accesses a non-default secret. Ensure it is required and stored securely.
           if [ -z "${{ secrets.PRIVATE_ACCESS_KITCHEN_CHEF_ENTERPRISE }}" ]; then
             echo "Skipping: PRIVATE_ACCESS_KITCHEN_CHEF_ENTERPRISE secret not configured or not in scope"
             exit 0
           fi
+          # WARNING: This workflow accesses a non-default secret. Ensure it is required and stored securely.
           bundle config set --local github.com "x-access-token:${{ secrets.PRIVATE_ACCESS_KITCHEN_CHEF_ENTERPRISE }}"
 
       - name: 'Ruby build'
@@ -1476,6 +1486,7 @@ jobs:
           
           AUTH_TOKEN="${{ inputs.publish-habitat-hab_auth_token }}"
           if [ -z "${AUTH_TOKEN}" ]; then
+            # WARNING: This workflow accesses a non-default secret. Ensure it is required and stored securely.
             AUTH_TOKEN="${{ secrets.HAB_PUBLIC_BLDR_PAT }}"
             echo "Using token from repository secret"
           else
@@ -1583,6 +1594,7 @@ jobs:
           
           $AuthToken = "${{ inputs.publish-habitat-hab_auth_token }}"
           if ([string]::IsNullOrEmpty($AuthToken)) {
+            # WARNING: This workflow accesses a non-default secret. Ensure it is required and stored securely.
             $AuthToken = "${{ secrets.HAB_PUBLIC_BLDR_PAT }}"
             Write-Host "Using token from repository secret"
           } else {
