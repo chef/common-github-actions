@@ -254,8 +254,8 @@ jobs:
         if: inputs.language == 'erlang' || inputs.language == 'ruby-erlang'
         uses: erlef/setup-beam@v1
         with:
-          otp-version: '25.3.2.16'
-          rebar3-version: '3.22.0'
+          otp-version: '29.1.2'
+          rebar3-version: '3.28.0'
 
       - name: Verify rebar3 installation and add to PATH
         if: inputs.language == 'erlang' || inputs.language == 'ruby-erlang'
