@@ -134,6 +134,7 @@ jobs:
     # The synchronous GET /dependency-graph/sbom endpoint is closing down (Nov 13, 2026),
     # so use the asynchronous flow: generate-report, then poll fetch-report.
     - name: Download SBOM from GitHub Dependency Graph API (async)
+      timeout-minutes: 6
       env:
         GH_API_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         REPO: ${{ github.repository }}
