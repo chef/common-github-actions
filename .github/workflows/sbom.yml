@@ -158,7 +158,7 @@ jobs:
         # 202 = still processing; 302 = redirect to a temporary download URL (followed by -L, 200 at the end).
         max_attempts=30
         for attempt in $(seq 1 "$max_attempts"); do
-          status=$(curl -sS -L -o "${FILE_NAME}" -w '%{http_code}' \
+          status=$(curl -sS -L -o "${FILE_NAME}.tmp" -w '%{http_code}' \
             -H "Accept: application/vnd.github+json" \
             -H "Authorization: Bearer ${GH_API_TOKEN}" \
             -H "X-GitHub-Api-Version: 2022-11-28" \
@@ -166,7 +166,8 @@ jobs:
           echo "Attempt ${attempt}/${max_attempts}: HTTP ${status}"
           case "$status" in
             200)
-              if jq -e '(.sbom // .).packages' "${FILE_NAME}" > /dev/null; then
+              if jq -e '(.sbom // .).packages' "${FILE_NAME}.tmp" > /dev/null; then
+                mv -- "${FILE_NAME}.tmp" "${FILE_NAME}"
                 echo "SBOM downloaded to ${FILE_NAME}"
                 exit 0
               fi
@@ -176,7 +177,7 @@ jobs:
             202) sleep 10 ;;
             *)
               echo "Unexpected response while fetching SBOM:"
-              cat "${FILE_NAME}" || true
+              cat "${FILE_NAME}.tmp" || true
               exit 1
               ;;
           esac
