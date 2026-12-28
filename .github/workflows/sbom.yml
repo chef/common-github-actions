@@ -1,5 +1,5 @@
 # This workflow is designed to download the Software Bill of Materials (SBOM) from two sources
-# - Export SBOM using GitHub's Dependency Graph API as CSV and JSON
+# - Export SBOM using GitHub's Dependency Graph API (async generate-report/fetch-report flow) as CSV and JSON
 # - Import into Blackduck SCM (new legal tool)
 #
 # two other runs are supported minimally:
@@ -131,14 +131,59 @@ jobs:
         FILE_NAME=$(echo "${{ env.FILE_PREFIX }}${{ env.DEFAULT_SEPARATOR }}${{ env.DEFAULT_FILE_NAME }}${{ env.DEFAULT_FILE_EXTENSION }}")
         echo "FILE_NAME=${FILE_NAME}" >> $GITHUB_ENV
       
-    - name: Download SBOM from GitHub Dependency Graph API
+    # The synchronous GET /dependency-graph/sbom endpoint is closing down (Nov 13, 2026),
+    # so use the asynchronous flow: generate-report, then poll fetch-report.
+    - name: Download SBOM from GitHub Dependency Graph API (async)
+      timeout-minutes: 6
+      env:
+        GH_API_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        REPO: ${{ github.repository }}
       run: |
-        curl -L \
+        set -euo pipefail
+        API="https://api.github.com/repos/${REPO}/dependency-graph/sbom"
+
+        echo "Requesting SBOM generation..."
+        generate_response=$(curl -sS --fail-with-body \
           -H "Accept: application/vnd.github+json" \
-          -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" \
+          -H "Authorization: Bearer ${GH_API_TOKEN}" \
           -H "X-GitHub-Api-Version: 2022-11-28" \
-          https://api.github.com/repos/${{ github.repository }}/dependency-graph/sbom \
-          -o "${{ env.FILE_NAME }}"
+          "${API}/generate-report")
+        sbom_url=$(echo "$generate_response" | jq -r '.sbom_url // empty')
+        if [ -z "$sbom_url" ]; then
+          echo "No sbom_url returned by generate-report: $generate_response"
+          exit 1
+        fi
+        echo "SBOM report URL: $sbom_url"
+
+        # 202 = still processing; 302 = redirect to a temporary download URL (followed by -L, 200 at the end).
+        max_attempts=30
+        for attempt in $(seq 1 "$max_attempts"); do
+          status=$(curl -sS -L -o "${FILE_NAME}.tmp" -w '%{http_code}' \
+            -H "Accept: application/vnd.github+json" \
+            -H "Authorization: Bearer ${GH_API_TOKEN}" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            "$sbom_url")
+          echo "Attempt ${attempt}/${max_attempts}: HTTP ${status}"
+          case "$status" in
+            200)
+              if jq -e '(.sbom // .).packages' "${FILE_NAME}.tmp" > /dev/null; then
+                mv -- "${FILE_NAME}.tmp" "${FILE_NAME}"
+                echo "SBOM downloaded to ${FILE_NAME}"
+                exit 0
+              fi
+              echo "Downloaded file is not a valid SPDX SBOM"
+              exit 1
+              ;;
+            202) sleep 10 ;;
+            *)
+              echo "Unexpected response while fetching SBOM:"
+              cat "${FILE_NAME}.tmp" || true
+              exit 1
+              ;;
+          esac
+        done
+        echo "Timed out waiting for SBOM generation"
+        exit 1
       continue-on-error: true
 
     - name: Upload JSON artifact
@@ -154,7 +199,7 @@ jobs:
       run: |
         echo "name,SPDXID,versionInfo,downloadLocation,externalRefs,license,source_code_url,vendor" > "${FILE_PREFIX}${DEFAULT_SEPARATOR}${DEFAULT_FILE_NAME}.csv"
         jq -r '
-          .sbom.packages[] | [
+          (.sbom // .).packages[] | [
             .name,
             .SPDXID,
             .versionInfo,
